@@ -4,12 +4,20 @@
     "module": "commonjs",
     "allowJs": true,
     "resolveJsonModule": true,
-    "types": ["vitest/globals"],
-    "typeRoots": ["./node_modules/@types", "./src/@types", "./node_modules"],
+    "types": [
+      "node"
+    ],
+    "typeRoots": [
+      "./node_modules/@types",
+      "./src/@types",
+      "./node_modules"
+    ],
     "sourceMap": true,
     "outDir": "dist",
     "strict": true,
-    "lib": ["esnext"],
+    "lib": [
+      "esnext"
+    ],
     "forceConsistentCasingInFileNames": true,
     "esModuleInterop": true,
     "experimentalDecorators": true,
@@ -18,9 +26,19 @@
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@app/*": ["./src/*"]
+      "@app/*": [
+        "./src/*"
+      ]
     }
   },
-  "include": ["src/**/*", "scripts/**/*", "e2e-test/**/*", "./.eslintrc.js", "./tsup.config.js"],
-  "exclude": ["node_modules"]
+  "include": [
+    "src/**/*",
+    "scripts/**/*",
+    "e2e-test/**/*",
+    "./.eslintrc.js",
+    "./tsup.config.js"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }

@@ -1,3 +1,53 @@
+# URL Shortener
+
+A small React, Express and PostgreSQL app that turns a long HTTP or HTTPS URL into a short link. It supports custom slugs, optional expiration and copying links to the clipboard.
+
+## Run locally
+
+You need Docker with Docker Compose. From the repository root, copy `.env.example` to `.env`.
+
+Windows (PowerShell):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+macOS or Linux:
+
+```sh
+cp .env.example .env
+```
+
+Then run:
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:3000. The API listens on http://localhost:8000. Compose applies the database migrations automatically. PostgreSQL uses port 5432 inside Docker and is exposed on localhost:5433 for local tools.
+
+## How it works
+
+- `POST /api/links` accepts `url` and optional `slug` and `expiresAt`. It returns `201` with the stored slug. Generated slugs are eight characters long. Invalid input returns `400`; a duplicate custom slug returns `409`.
+- `GET /r/:slug` returns a `302` redirect. Unknown slugs return `404`; expired links return `410`.
+- The slug is the database primary key, so lookups use an index and duplicate slugs cannot be stored.
+- Redirects use an in-memory cache with a 60-second TTL and a maximum of 1,000 entries. The API checks expiration on every request and never caches a link beyond its expiration. The `X-Cache` header shows `HIT` or `MISS`. The cache is per process; a shared cache would be the next step for multiple instances.
+
+## Checks performed
+
+Created and copied a link from the UI and followed it to its destination. Verified a custom slug, `302` redirection, `409` for duplicate slugs, `400` for invalid URLs, and `410` after expiration. Repeated a redirect to verify `MISS` followed by `HIT`.
+
+```sh
+docker compose exec frontend npm run build
+docker compose exec backend npx --no-install tsc --noEmit
+```
+
+---
+
+## Original boilerplate documentation
+
+
+
 # RFF Take Home Coding Assignment
 
 <!--toc:start-->

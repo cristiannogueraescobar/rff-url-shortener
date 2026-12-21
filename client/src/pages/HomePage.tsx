@@ -1,20 +1,97 @@
-import { Link } from "react-router";
-import reactLogo from "../assets/react.svg";
+import { useState } from 'react';
+import type { FormEvent } from 'react';
 
-function HomePage() {
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+
+export default function HomePage() {
+  const [shortLink, setShortLink] = useState('');
+  const [error, setError] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const rawUrl = String(form.get('url') ?? '').trim();
+    const slug = String(form.get('slug') ?? '').trim();
+    const expiry = String(form.get('expiresAt') ?? '');
+    setError('');
+    setShortLink('');
+    setCopyStatus('');
+
+    try {
+      const url = new URL(rawUrl);
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+    } catch {
+      setError('Enter a valid URL starting with http:// or https://.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/api/links`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: rawUrl,
+          slug: slug || undefined,
+          expiresAt: expiry ? new Date(expiry).toISOString() : undefined,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not create the link.');
+      setShortLink(`${API_URL}/r/${encodeURIComponent(result.slug)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(shortLink);
+      setCopyStatus('Link copied.');
+    } catch {
+      setCopyStatus('Could not copy automatically. Select and copy the link.');
+    }
+  }
+
+  const inputStyle = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2';
+
   return (
-    <div className="h-screen bg-black flex justify-center items-center flex-col space-x-4 text-white">
-      <div>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} alt="React logo" className="w-36 h-36" />
-        </a>
-      </div>
-      <h1>RFF coding assignment page 1</h1>
-      <div className="py-4">
-        <Link to="/second">Go to second page</Link>
-      </div>
-    </div>
+    <main className="min-h-screen bg-slate-100 px-4 py-12 text-slate-900">
+      <section className="mx-auto max-w-xl rounded-2xl bg-white p-6 shadow-sm sm:p-8">
+        <h1 className="text-3xl font-bold">URL Shortener</h1>
+        <p className="mt-2 text-slate-600">Turn a long URL into a link that’s easy to share.</p>
+
+        <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+          <label className="block font-medium">
+            Destination URL
+            <input name="url" type="url" required placeholder="https://example.com" className={inputStyle} />
+          </label>
+          <label className="block font-medium">
+            Custom slug (optional)
+            <input name="slug" maxLength={64} placeholder="e.g. my-link" className={inputStyle} />
+          </label>
+          <label className="block font-medium">
+            Expires at (optional, local time)
+            <input name="expiresAt" type="datetime-local" className={inputStyle} />
+          </label>
+          <button type="submit" disabled={loading} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60">
+            {loading ? 'Creating…' : 'Shorten URL'}
+          </button>
+          {error && <p role="alert" className="text-red-700">{error}</p>}
+        </form>
+
+        {shortLink && (
+          <section className="mt-6 rounded-xl bg-slate-100 p-4" aria-label="Your shortened link">
+            <a className="break-all font-medium text-blue-700 underline" href={shortLink} target="_blank" rel="noreferrer">{shortLink}</a>
+            <button type="button" onClick={copyLink} className="mt-3 block rounded-lg border border-slate-400 px-3 py-1.5">Copy link</button>
+            <p role="status" className="mt-2 text-sm text-slate-700">{copyStatus}</p>
+          </section>
+        )}
+      </section>
+    </main>
   );
 }
-
-export default HomePage;
