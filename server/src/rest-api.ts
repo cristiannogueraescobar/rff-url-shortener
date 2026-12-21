@@ -43,7 +43,7 @@ app.post("/examples", async (req, res) => {
 });
 
 app.post('/api/links', async (req, res) => {
-  const { url, slug, expiresAt } = req.body ?? {};
+  const { url, slug, expiresAt, utm } = req.body ?? {};
 
   let destination: URL;
   try {
@@ -55,7 +55,23 @@ app.post('/api/links', async (req, res) => {
   } catch {
     return void res.status(400).json({ error: 'Enter a valid HTTP or HTTPS URL.' });
   }
+  if (utm !== undefined) {
+  if (!utm || typeof utm !== 'object' || Array.isArray(utm)) {
+    return void res.status(400).json({ error: 'UTM parameters must be an object.' });
+  }
 
+  const utmKeys = ['source', 'medium', 'campaign', 'term', 'content'] as const;
+  for (const key of utmKeys) {
+    const value = utm[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value.trim().length > 120) {
+      return void res.status(400).json({ error: `Invalid UTM ${key}.` });
+    }
+    if (value.trim()) {
+      destination.searchParams.set(`utm_${key}`, value.trim());
+    }
+  }
+}
   const hasCustomSlug = slug !== undefined && slug !== '';
   if (hasCustomSlug && (
     typeof slug !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(slug)

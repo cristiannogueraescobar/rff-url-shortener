@@ -26,6 +26,15 @@ docker compose up --build
 
 Open http://localhost:3000. The API listens on http://localhost:8000. Compose applies the database migrations automatically. PostgreSQL uses port 5432 inside Docker and is exposed on localhost:5433 for local tools.
 
+## Optional campaign tracking
+
+Open **Campaign tracking (optional)** to set a source, medium, or campaign.
+The redirect preserves unrelated query parameters and replaces existing UTM values only for fields you fill in.
+
+For example, shorten `https://example.com/?ref=demo` with Source set to
+`newsletter` and Campaign set to `launch`. The short link redirects to
+`https://example.com/?ref=demo&utm_source=newsletter&utm_campaign=launch`.
+
 ## How it works
 
 - `POST /api/links` accepts `url` and optional `slug` and `expiresAt`. It returns `201` with the stored slug. Generated slugs are eight characters long. Invalid input returns `400`; a duplicate custom slug returns `409`.

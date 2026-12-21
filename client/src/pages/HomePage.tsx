@@ -15,6 +15,11 @@ export default function HomePage() {
     const rawUrl = String(form.get('url') ?? '').trim();
     const slug = String(form.get('slug') ?? '').trim();
     const expiry = String(form.get('expiresAt') ?? '');
+    const utm = {
+      source: String(form.get('utm_source') ?? '').trim(),
+      medium: String(form.get('utm_medium') ?? '').trim(),
+      campaign: String(form.get('utm_campaign') ?? '').trim(),
+    };
     setError('');
     setShortLink('');
     setCopyStatus('');
@@ -36,6 +41,7 @@ export default function HomePage() {
           url: rawUrl,
           slug: slug || undefined,
           expiresAt: expiry ? new Date(expiry).toISOString() : undefined,
+          utm: Object.values(utm).some(Boolean) ? utm : undefined,
         }),
       });
       const result = await response.json();
@@ -78,6 +84,27 @@ export default function HomePage() {
             Expires at (optional, local time)
             <input name="expiresAt" type="datetime-local" className={inputStyle} />
           </label>
+
+          <details className="rounded-lg border border-slate-300 p-3">
+            <summary className="cursor-pointer font-medium">
+              Campaign tracking (optional)
+            </summary>
+            <div className="mt-3 space-y-3">
+              <label className="block">
+                Source
+                <input name="utm_source" maxLength={120} placeholder="e.g. newsletter" className={inputStyle} />
+              </label>
+              <label className="block">
+                Medium
+                <input name="utm_medium" maxLength={120} placeholder="e.g. email" className={inputStyle} />
+              </label>
+              <label className="block">
+                Campaign
+                <input name="utm_campaign" maxLength={120} placeholder="e.g. launch" className={inputStyle} />
+              </label>
+            </div>
+          </details>
+
           <button type="submit" disabled={loading} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60">
             {loading ? 'Creating…' : 'Shorten URL'}
           </button>
