@@ -1,124 +1,71 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
-
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+import { AnalyticsCard } from '../components/AnalyticsCard';
+import { LinkForm } from '../components/LinkForm';
+import { readSaved, saveLinks, type SavedLink } from '../lib/links';
 
 export default function HomePage() {
-  const [shortLink, setShortLink] = useState('');
-  const [error, setError] = useState('');
-  const [copyStatus, setCopyStatus] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [links, setLinks] = useState(readSaved);
+  const [notice, setNotice] = useState('');
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const rawUrl = String(form.get('url') ?? '').trim();
-    const slug = String(form.get('slug') ?? '').trim();
-    const expiry = String(form.get('expiresAt') ?? '');
-    const utm = {
-      source: String(form.get('utm_source') ?? '').trim(),
-      medium: String(form.get('utm_medium') ?? '').trim(),
-      campaign: String(form.get('utm_campaign') ?? '').trim(),
-    };
-    setError('');
-    setShortLink('');
-    setCopyStatus('');
-
+  function update(next: SavedLink[], success: string) {
+    setLinks(next);
     try {
-      const url = new URL(rawUrl);
-      if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+      saveLinks(next);
+      setNotice(success);
     } catch {
-      setError('Enter a valid URL starting with http:// or https://.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const response = await fetch(`${API_URL}/api/links`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: rawUrl,
-          slug: slug || undefined,
-          expiresAt: expiry ? new Date(expiry).toISOString() : undefined,
-          utm: Object.values(utm).some(Boolean) ? utm : undefined,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Could not create the link.');
-      setShortLink(`${API_URL}/r/${encodeURIComponent(result.slug)}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
-    } finally {
-      setLoading(false);
+      setNotice('Link created, but browser storage is unavailable. Analytics access may be lost on refresh.');
     }
   }
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(shortLink);
-      setCopyStatus('Link copied.');
-    } catch {
-      setCopyStatus('Could not copy automatically. Select and copy the link.');
-    }
-  }
-
-  const inputStyle = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2';
 
   return (
-    <main className="min-h-screen bg-slate-100 px-4 py-12 text-slate-900">
-      <section className="mx-auto max-w-xl rounded-2xl bg-white p-6 shadow-sm sm:p-8">
-        <h1 className="text-3xl font-bold">URL Shortener</h1>
-        <p className="mt-2 text-slate-600">Turn a long URL into a link that’s easy to share.</p>
+    <main className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-700 text-lg font-bold text-white" aria-hidden="true">↗</span>
+            <h1 className="text-lg font-bold">URL Shortener</h1>
+          </div>
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Link workspace</span>
+        </div>
+      </header>
 
-        <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-          <label className="block font-medium">
-            Destination URL
-            <input name="url" type="url" required placeholder="https://example.com" className={inputStyle} />
-          </label>
-          <label className="block font-medium">
-            Custom slug (optional)
-            <input name="slug" maxLength={64} placeholder="e.g. my-link" className={inputStyle} />
-          </label>
-          <label className="block font-medium">
-            Expires at (optional, local time)
-            <input name="expiresAt" type="datetime-local" className={inputStyle} />
-          </label>
+      <div className="mx-auto max-w-6xl px-5 py-8 sm:py-12">
+        <p className="text-xs font-semibold uppercase tracking-widest text-indigo-700">Share with clarity</p>
+        <p className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Make every link count.</p>
+        <p className="mt-2 max-w-2xl text-sm text-slate-600 sm:text-base">Shorten, organise and understand your links without collecting visitor profiles.</p>
 
-          <details className="rounded-lg border border-slate-300 p-3">
-            <summary className="cursor-pointer font-medium">
-              Campaign tracking (optional)
-            </summary>
-            <div className="mt-3 space-y-3">
-              <label className="block">
-                Source
-                <input name="utm_source" maxLength={120} placeholder="e.g. newsletter" className={inputStyle} />
-              </label>
-              <label className="block">
-                Medium
-                <input name="utm_medium" maxLength={120} placeholder="e.g. email" className={inputStyle} />
-              </label>
-              <label className="block">
-                Campaign
-                <input name="utm_campaign" maxLength={120} placeholder="e.g. launch" className={inputStyle} />
-              </label>
+        {notice && <p role="status" className="mt-5 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-900">{notice}</p>}
+
+        <div className="mt-7 grid items-start gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <LinkForm onCreated={link => update([link, ...links.filter(item => item.slug !== link.slug)], 'Your short link is ready.')} />
+
+          <section aria-labelledby="links-heading">
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 id="links-heading" className="text-xl font-bold">Your links</h2>
+              <span className="text-sm text-slate-500">{links.length} saved</span>
             </div>
-          </details>
-
-          <button type="submit" disabled={loading} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60">
-            {loading ? 'Creating…' : 'Shorten URL'}
-          </button>
-          {error && <p role="alert" className="text-red-700">{error}</p>}
-        </form>
-
-        {shortLink && (
-          <section className="mt-6 rounded-xl bg-slate-100 p-4" aria-label="Your shortened link">
-            <a className="break-all font-medium text-blue-700 underline" href={shortLink} target="_blank" rel="noreferrer">{shortLink}</a>
-            <button type="button" onClick={copyLink} className="mt-3 block rounded-lg border border-slate-400 px-3 py-1.5">Copy link</button>
-            <p role="status" className="mt-2 text-sm text-slate-700">{copyStatus}</p>
+            <p className="mb-4 text-xs leading-relaxed text-slate-600">Only links created in this browser appear here. Keep this browser’s storage to retain private analytics access.</p>
+            <div className="space-y-3">
+              {links.length ? links.map(link => (
+                <AnalyticsCard
+                  key={link.slug}
+                  link={link}
+                  onForget={() => {
+                    if (window.confirm('Forget this link and its analytics key in this browser? The short link will still work.')) {
+                      update(links.filter(item => item.slug !== link.slug), 'Link removed from this browser.');
+                    }
+                  }}
+                />
+              )) : (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+                  <p className="font-semibold">No links yet</p>
+                  <p className="mt-2 text-sm text-slate-600">Create your first short link to see its destination, status and private click analytics here.</p>
+                </div>
+              )}
+            </div>
           </section>
-        )}
-      </section>
+        </div>
+      </div>
     </main>
   );
 }

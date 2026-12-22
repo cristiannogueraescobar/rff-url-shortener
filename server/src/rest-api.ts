@@ -1,180 +1,77 @@
-import dotenv from "dotenv";
-import express from "express";
-import cors from "cors";
-import { randomBytes } from 'node:crypto';
+import dotenv from 'dotenv';
+import express, { type ErrorRequestHandler } from 'express';
+import cors from 'cors';
+import { db } from './db/knex';
+import { insertLink, findLink, addClicks, getClickStats } from './links/repository';
+import { LinkService } from './links/service';
+import { AnalyticsBuffer } from './links/analytics';
+import { StatsService } from './links/stats';
+import { createLinkRouter } from './links/routes';
+
 dotenv.config();
 
 const app = express();
-import { db } from "./db/knex";
+app.disable('x-powered-by');
+const allowedOrigins = (process.env.FRONTEND_ORIGINS ||
+  'http://localhost:3000,http://127.0.0.1:3000')
+  .split(',')
+  .map(origin => origin.trim());
 
-//middleware
-app.use(cors());
-app.use(express.json());
+app.use(cors({ origin: allowedOrigins }));
+app.use(express.json({ limit: '16kb' }));
 
-/*
-##################################################
-||                                              ||
-||              Example endpoints               ||
-||                                              ||
-##################################################
-*/
+const links = new LinkService(insertLink, findLink);
+const analytics = new AnalyticsBuffer(addClicks);
+const stats = new StatsService(findLink, getClickStats);
 
-// Root endpoint - Returns a simple hello world message and default client port
-app.get("/", async (_req, res) => {
-  res.json({ hello: "world", "client-default-port": 3000 });
+const timer = setInterval(() => {
+  analytics.flush().catch(error => console.error('Analytics flush failed:', error));
+}, 1000);
+timer.unref();
+
+app.get('/', (_req, res) => {
+  res.json({ service: 'URL Shortener', status: 'ok' });
 });
 
-// GET /examples - Fetches all records from the example_foreign_table
-app.get("/examples", async (_req, res) => {
-  const docs = await db("example_foreign_table").select("*");
-  res.json({ docs });
-});
+app.use(createLinkRouter(links, analytics, stats));
 
-// POST /examples - Creates a new record with auth method and name, returns the created document
-app.post("/examples", async (req, res) => {
-  const { authMethod, name } = req.body;
-  const [doc] = await db("example_foreign_table")
-    .insert({
-      authMethod,
-      name,
-    })
-    .returning("*");
-  res.json({ doc });
-});
-
-app.post('/api/links', async (req, res) => {
-  const { url, slug, expiresAt, utm } = req.body ?? {};
-
-  let destination: URL;
-  try {
-    if (typeof url !== 'string') throw new Error('Invalid URL');
-    destination = new URL(url.trim());
-    if (!['http:', 'https:'].includes(destination.protocol)) {
-      throw new Error('Unsupported protocol');
-    }
-  } catch {
-    return void res.status(400).json({ error: 'Enter a valid HTTP or HTTPS URL.' });
+const errors: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (error?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Invalid JSON body.' });
+    return;
   }
-  if (utm !== undefined) {
-    if (!utm || typeof utm !== 'object' || Array.isArray(utm)) {
-      return void res.status(400).json({ error: 'UTM parameters must be an object.' });
-    }
-
-    const utmKeys = ['source', 'medium', 'campaign', 'term', 'content'] as const;
-    for (const key of utmKeys) {
-      const value = utm[key];
-      if (value === undefined) continue;
-      if (typeof value !== 'string' || value.trim().length > 120) {
-        return void res.status(400).json({ error: `Invalid UTM ${key}.` });
-      }
-      if (value.trim()) {
-        destination.searchParams.set(`utm_${key}`, value.trim());
-      }
-    }
+  if (error?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Request body is too large.' });
+    return;
   }
-
-  const hasCustomSlug = slug !== undefined && slug !== '';
-  if (hasCustomSlug && (
-    typeof slug !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(slug)
-  )) {
-    return void res.status(400).json({ error: 'Enter a valid slug (1–64 characters).' });
-  }
-
-  let expiry: Date | null = null;
-  if (expiresAt !== undefined && expiresAt !== null && expiresAt !== '') {
-    if (typeof expiresAt !== 'string') {
-      return void res.status(400).json({ error: 'Enter a valid expiration date.' });
-    }
-    expiry = new Date(expiresAt);
-    if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) {
-      return void res.status(400).json({ error: 'Expiration must be in the future.' });
-    }
-  }
-
-  try {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const chosenSlug: string = hasCustomSlug ? slug : randomBytes(4).toString('hex');
-      const [created] = await db('short_links')
-        .insert({
-          slug: chosenSlug,
-          destination_url: destination.href,
-          expires_at: expiry,
-        })
-        .onConflict('slug').ignore().returning('slug');
-
-      if (created) {
-        return void res.status(201).json({ slug: created.slug });
-      }
-      if (hasCustomSlug) {
-        return void res.status(409).json({ error: 'That slug is already taken.' });
-      }
-    }
-    return void res.status(503).json({ error: 'Could not generate a unique slug. Try again.' });
-  } catch (error) {
-    console.error('Could not create short link:', error);
-    return void res.status(500).json({ error: 'Could not save your link.' });
-  }
-});
-
-type ShortLink = {
-  destination_url: string;
-  expires_at: Date | string | null;
+  console.error('Unexpected error:', error);
+  res.status(500).json({ error: 'Something went wrong.' });
 };
-
-const CACHE_TTL_MS = 60_000;
-const CACHE_MAX_ENTRIES = 1_000;
-const redirectCache = new Map<string, { link: ShortLink; until: number }>();
-
-app.get('/r/:slug', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  const slug = req.params.slug;
-
-  try {
-    const cached = redirectCache.get(slug);
-    let link: ShortLink | undefined;
-
-    if (cached && cached.until > Date.now()) {
-      link = cached.link;
-      redirectCache.delete(slug);
-      redirectCache.set(slug, cached);
-      res.set('X-Cache', 'HIT');
-    } else {
-      redirectCache.delete(slug);
-      link = await db<ShortLink & { slug: string }>('short_links')
-        .select('destination_url', 'expires_at')
-        .where({ slug })
-        .first();
-      res.set('X-Cache', 'MISS');
-    }
-
-    if (!link) return void res.status(404).send('Short link not found.');
-
-    const now = Date.now();
-    const expiry = link.expires_at ? new Date(link.expires_at).getTime() : Infinity;
-    if (expiry <= now) {
-      redirectCache.delete(slug);
-      return void res.status(410).send('This short link has expired.');
-    }
-
-    if (!redirectCache.has(slug)) {
-      if (redirectCache.size >= CACHE_MAX_ENTRIES) {
-        const oldest = redirectCache.keys().next().value;
-        if (oldest !== undefined) redirectCache.delete(oldest);
-      }
-      redirectCache.set(slug, {
-        link,
-        until: Math.min(now + CACHE_TTL_MS, expiry),
-      });
-    }
-
-    return void res.redirect(302, link.destination_url);
-  } catch (error) {
-    console.error('Could not redirect short link:', error);
-    return void res.status(500).send('Could not open this short link.');
-  }
-});
+app.use(errors);
 
 const PORT = process.env.PORT || 8000;
-app.listen(PORT, () => {
-  console.log(`server has started on port ${PORT}`);
+const server = app.listen(PORT, () => {
+  console.log(`Server started on port ${PORT}`);
 });
+
+let stopping = false;
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(timer);
+
+  server.close(async () => {
+    try {
+      await analytics.flush();
+      await analytics.flush();
+    } catch (error) {
+     console.error('Could not flush analytics before shutdown:', error);
+      process.exitCode = 1;
+    } finally {
+      await db.destroy();
+    }
+  });
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

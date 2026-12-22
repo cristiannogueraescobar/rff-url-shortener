@@ -1,0 +1,39 @@
+name: Verify URL Shortener
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start clean environment
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+      - name: Wait for backend
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Backend checks
+        run: |
+          docker compose exec -T backend npm run typecheck
+          docker compose exec -T backend npm test
+      - name: Frontend checks
+        run: |
+          docker compose exec -T frontend npm run build
+          docker compose exec -T frontend npm run lint
+      - name: Print logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Clean up CI containers
+        if: always()
+        run: docker compose down -v
